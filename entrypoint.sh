@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+log() { echo "[entrypoint] $*"; }
+
+: "${HOSTNAME:=$(hostname -f 2>/dev/null || hostname)}"
+: "${RELAYHOST:=}"
+: "${RELAYHOST_USERNAME:=}"
+: "${RELAYHOST_PASSWORD:=}"
+: "${ALLOWED_SENDER_DOMAINS:=}"
+
+# --- Timezone --------------------------------------------------------------
+if [ -n "${TZ:-}" ] && [ -f "/usr/share/zoneinfo/${TZ}" ]; then
+    ln -snf "/usr/share/zoneinfo/${TZ}" /etc/localtime
+    echo "$TZ" > /etc/timezone
+fi
+
+echo "$HOSTNAME" > /etc/mailname
+
+# --- Base postfix config -----------------------------------------------
+postconf -e "myhostname = ${HOSTNAME}"
+postconf -e "mydomain = ${HOSTNAME#*.}"
+postconf -e "smtpd_banner = \$myhostname ESMTP"
+postconf -e "biff = no"
+postconf -e "append_dot_mydomain = no"
+postconf -e "readme_directory = no"
+postconf -e "compatibility_level = 3.6"
+postconf -e "mynetworks_style = subnet"
+postconf -e "inet_protocols = all"
+postconf -e "mydestination = localhost"
+# Postfix >= 3.4 can log straight to stdout, no syslog daemon needed in the container
+postconf -e "maillog_file = /dev/stdout"
+
+# --- Relay host / SASL auth -------------------------------------------------
+if [ -n "$RELAYHOST" ]; then
+    postconf -e "relayhost = ${RELAYHOST}"
+    postconf -e "smtp_sasl_auth_enable = yes"
+    postconf -e "smtp_sasl_password_maps = lmdb:/etc/postfix/sasl_passwd"
+    postconf -e "smtp_sasl_security_options = noanonymous"
+    postconf -e "smtp_sasl_tls_security_options = noanonymous"
+    postconf -e "smtp_tls_security_level = encrypt"
+
+    if [ -n "$RELAYHOST_USERNAME" ] && [ -n "$RELAYHOST_PASSWORD" ]; then
+        echo "${RELAYHOST} ${RELAYHOST_USERNAME}:${RELAYHOST_PASSWORD}" > /etc/postfix/sasl_passwd
+        postmap lmdb:/etc/postfix/sasl_passwd
+        chmod 600 /etc/postfix/sasl_passwd /etc/postfix/sasl_passwd.lmdb
+    fi
+fi
+
+# --- Restrict relaying to your own sender domains (avoid becoming an open relay)
+if [ -n "$ALLOWED_SENDER_DOMAINS" ]; then
+    : > /etc/postfix/allowed_sender_domains
+    for d in $ALLOWED_SENDER_DOMAINS; do
+        echo "${d} OK" >> /etc/postfix/allowed_sender_domains
+    done
+    postmap lmdb:/etc/postfix/allowed_sender_domains
+
+    postconf -e "smtpd_sender_restrictions = check_sender_access lmdb:/etc/postfix/allowed_sender_domains, reject"
+    postconf -e "smtpd_relay_restrictions = permit_mynetworks, permit_sasl_authenticated, defer_unauth_destination"
+fi
+
+# --- Generic POSTFIX_* passthrough, applied last so it can override anything above
+while IFS='=' read -r key value; do
+    [ -z "$key" ] && continue
+    param="${key#POSTFIX_}"
+    log "postconf override: ${param} = ${value}"
+    postconf -e "${param} = ${value}"
+done < <(env | grep '^POSTFIX_' || true)
+
+log "starting postfix in foreground"
+exec postfix start-fg
