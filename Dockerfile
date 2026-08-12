@@ -8,7 +8,6 @@ FROM alpine:3.24
 RUN apk add --no-cache \
         postfix \
         cyrus-sasl \
-        cyrus-sasl-plain \
         cyrus-sasl-login \
         ca-certificates \
         tzdata \
