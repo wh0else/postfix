@@ -16,7 +16,7 @@ permissions:
   packages: write
 
 env:
-  IMAGE_NAME: ghcr.io/${{ github.repository_owner }}/postfix
+  IMAGE_NAME: ghcr.io/${{ github.repository_owner }}/sovik-postfix
 
 jobs:
   build-and-push:
@@ -35,7 +35,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push
+      - name: Build image
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -44,8 +44,23 @@ jobs:
           # against Alpine's current repo index instead of reusing old layers
           no-cache: true
           pull: true
-          push: true
-          tags: |
-            ${{ env.IMAGE_NAME }}:latest
-            ${{ env.IMAGE_NAME }}:${{ github.run_id }}
+          load: true
+          push: false
+          tags: ${{ env.IMAGE_NAME }}:build
           platforms: linux/amd64
+
+      - name: Determine postfix version
+        id: version
+        run: |
+          VERSION=$(docker run --rm --entrypoint postconf ${{ env.IMAGE_NAME }}:build mail_version | awk -F'= ' '{print $2}')
+          echo "Detected: v$VERSION"
+          echo "version=v${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Tag and push
+        run: |
+          docker tag ${{ env.IMAGE_NAME }}:build ${{ env.IMAGE_NAME }}:latest
+          docker tag ${{ env.IMAGE_NAME }}:build ${{ env.IMAGE_NAME }}:${{ steps.version.outputs.version }}
+          docker tag ${{ env.IMAGE_NAME }}:build ${{ env.IMAGE_NAME }}:${{ github.run_id }}
+          docker push ${{ env.IMAGE_NAME }}:latest
+          docker push ${{ env.IMAGE_NAME }}:${{ steps.version.outputs.version }}
+          docker push ${{ env.IMAGE_NAME }}:${{ github.run_id }}
