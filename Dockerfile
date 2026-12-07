@@ -1,14 +1,17 @@
 FROM alpine:3.24
 
 # Fixed UIDs/GIDs for the postfix accounts.
-# Without this, Alpine's package install scripts pick the next free system ID,
-# which can shift between rebuilds (the weekly no-cache build) and leave the
-# persistent spool volume owned by the wrong UID.
-# These values match the IDs the existing postfix_spool volume was created with.
+# Without this, Alpine's package install scripts pick the lowest free system ID
+# (100-999), which can shift between rebuilds (the weekly no-cache build) and
+# leave the persistent spool volume owned by the wrong UID. Example: busybox
+# 1.37.0-r32's post-upgrade script creates klogd, which took 100/101.
+# The IDs below are outside the system range, so no package script will ever
+# allocate them, even if the base image gains new system users.
+# entrypoint.sh re-owns the spool on start if the volume uses other IDs.
 # The two `test` lines fail the build if the package scripts end up with other IDs.
-ARG POSTFIX_UID=100
-ARG POSTFIX_GID=101
-ARG POSTDROP_GID=102
+ARG POSTFIX_UID=2525
+ARG POSTFIX_GID=2525
+ARG POSTDROP_GID=2526
 
 # postfix          - the MTA itself
 # cyrus-sasl*      - PLAIN/LOGIN auth mechanisms for authenticating to the relay host
