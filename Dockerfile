@@ -1,10 +1,26 @@
 FROM alpine:3.24
+
+# Fixed UIDs/GIDs for the postfix accounts.
+# Without this, Alpine's package install scripts pick the next free system ID,
+# which can shift between rebuilds (the weekly no-cache build) and leave the
+# persistent spool volume owned by the wrong UID.
+# These values match the IDs the existing postfix_spool volume was created with.
+# The two `test` lines fail the build if the package scripts end up with other IDs.
+ARG POSTFIX_UID=100
+ARG POSTFIX_GID=101
+ARG POSTDROP_GID=102
+
 # postfix          - the MTA itself
 # cyrus-sasl*      - PLAIN/LOGIN auth mechanisms for authenticating to the relay host
 # ca-certificates  - trust store
 # tzdata           - so TZ env var actually does something
 # bash             - entrypoint.sh uses bash features
 RUN set -eu; \
+    addgroup -S -g "${POSTFIX_GID}" postfix; \
+    addgroup -S -g "${POSTDROP_GID}" postdrop; \
+    adduser -S -D -H -h /var/spool/postfix -s /sbin/nologin \
+        -u "${POSTFIX_UID}" -G postfix postfix; \
+    addgroup postfix mail; \
     apk update; \
     apk upgrade; \
     apk add --no-cache \
@@ -14,6 +30,8 @@ RUN set -eu; \
         ca-certificates \
         tzdata \
         bash; \
+    test "$(id -u postfix)" = "${POSTFIX_UID}"; \
+    test "$(getent group postdrop | cut -d: -f3)" = "${POSTDROP_GID}"; \
     rm -rf /tmp/* /var/cache/apk/*
 
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh

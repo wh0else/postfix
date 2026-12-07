@@ -67,5 +67,44 @@ while IFS='=' read -r key value; do
     postconf -e "${param} = ${value}"
 done < <(env | grep '^POSTFIX_' || true)
 
+# --- Spool ownership ---------------------------------------------------------
+# The spool is a persistent volume, but the postfix UID/GID come from the image.
+# If they ever differ (image rebuilt with other IDs), postfix refuses to start
+# ("postsuper: fatal: scan_dir_push: open directory ...: Permission denied").
+# Re-assert the standard ownership/modes from postfix-files on every start.
+fix_spool_permissions() {
+    local q
+    q="$(postconf -h queue_directory)"
+    [ -d "$q" ] || return 0
+
+    local d
+    for d in active bounce corrupt defer deferred flush hold incoming private saved trace; do
+        mkdir -p "$q/$d"
+        chown -R postfix:root "$q/$d"
+        chmod 700 "$q/$d"
+    done
+
+    mkdir -p "$q/maildrop" "$q/public" "$q/pid"
+    chown -R postfix:postdrop "$q/maildrop" "$q/public"
+    chmod 730 "$q/maildrop"
+    chmod 710 "$q/public"
+    chown root:root "$q/pid"
+    chmod 755 "$q/pid"
+
+    # The data directory (TLS session cache, etc.) is not on the volume,
+    # but cover it in case it ever is.
+    local data
+    data="$(postconf -h data_directory)"
+    if [ -d "$data" ]; then
+        chown -R postfix:root "$data"
+        chmod 700 "$data"
+    fi
+}
+
+if [ "$(stat -c %u "$(postconf -h queue_directory)/defer" 2>/dev/null || echo none)" != "$(id -u postfix)" ]; then
+    log "spool ownership does not match postfix uid $(id -u postfix), fixing"
+fi
+fix_spool_permissions
+
 log "starting postfix in foreground"
 exec postfix start-fg
