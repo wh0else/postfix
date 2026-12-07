@@ -24,7 +24,11 @@ postconf -e "smtpd_banner = \$myhostname ESMTP"
 postconf -e "biff = no"
 postconf -e "append_dot_mydomain = no"
 postconf -e "readme_directory = no"
-postconf -e "compatibility_level = 3.6"
+# 3.11 = level named in Postfix 3.11's backwards-compatibility warning.
+# Changes vs 3.6 (COMPATIBILITY_README): default smtp_tls_security_level
+# empty -> may (overridden below when RELAYHOST is set) and
+# smtp_tlsrpt_skip_reused_handshakes yes -> no (TLSRPT is not enabled).
+postconf -e "compatibility_level = 3.11"
 postconf -e "mynetworks_style = subnet"
 postconf -e "inet_protocols = all"
 postconf -e "mydestination = localhost"
