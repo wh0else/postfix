@@ -1,4 +1,4 @@
-FROM alpine:3.24
+FROM alpine:3.25
 
 # Fixed UIDs/GIDs for the postfix accounts.
 # Without this, Alpine's package install scripts pick the lowest free system ID
@@ -24,8 +24,12 @@ RUN set -eu; \
     adduser -S -D -H -h /var/spool/postfix -s /sbin/nologin \
         -u "${POSTFIX_UID}" -G postfix postfix; \
     addgroup postfix mail; \
-    apk update; \
-    apk upgrade; \
+    # No `apk update`: --no-cache fetches a fresh index on every apk call.
+    # Keep `apk upgrade`: the alpine:3.x tag is rebuilt only occasionally, and
+    # `apk add` does not upgrade packages already in the base image (e.g.
+    # libssl3, zlib, busybox), so without it security fixes released since
+    # the tag was built never reach the image.
+    apk upgrade --no-cache; \
     apk add --no-cache \
         postfix \
         cyrus-sasl \
